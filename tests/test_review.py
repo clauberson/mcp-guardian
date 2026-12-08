@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from mcp_guardian_review import compare_snapshots, evaluate_policy
+from mcp_guardian_review import MAX_ENTRIES, MAX_IDENTIFIER, compare_snapshots, evaluate_policy
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -66,6 +66,14 @@ class ReviewTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 evaluate_policy(snapshot(("a", "stdio")), bad)
 
+    def test_resource_bounds(self):
+        with self.assertRaises(ValueError):
+            compare_snapshots(snapshot(*((str(i), "stdio") for i in range(MAX_ENTRIES + 1))), snapshot())
+        with self.assertRaises(ValueError):
+            compare_snapshots(snapshot(("x" * (MAX_IDENTIFIER + 1), "stdio")), snapshot())
+        with self.assertRaises(ValueError):
+            evaluate_policy(snapshot(), policy(*({"id": str(i), "effect": "deny", "match": {"transport": "stdio"}} for i in range(MAX_ENTRIES + 1))))
+
     def test_cli_exit_codes_and_immutable_inputs(self):
         with tempfile.TemporaryDirectory() as directory:
             snap, rules = Path(directory) / "snapshot.json", Path(directory) / "rules.json"
@@ -76,14 +84,15 @@ class ReviewTests(unittest.TestCase):
             def run(*args):
                 return subprocess.run(cmd + list(args), cwd=ROOT, capture_output=True,
                                       text=True, timeout=5)
-            self.assertEqual(run("policy", str(snap), str(rules)).returncode, 0)
-            self.assertEqual(run("policy", str(snap), str(rules),
+            self.assertEqual(run("policy", str(snap), str(rules), "--stable-aliases").returncode, 0)
+            self.assertEqual(run("policy", str(snap), str(rules)).returncode, 2)
+            self.assertEqual(run("policy", str(snap), str(rules), "--stable-aliases",
                                  "--fail-on", "non-allow").returncode, 3)
             self.assertEqual(run("diff", str(snap), str(snap)).returncode, 2)
             self.assertEqual(run("diff", str(snap), str(snap), "--stable-aliases").returncode, 0)
             self.assertEqual(snap.read_text(encoding="utf-8"), original)
             rules.write_text('{"synthetic-secret":true}', encoding="utf-8")
-            failed = run("policy", str(snap), str(rules))
+            failed = run("policy", str(snap), str(rules), "--stable-aliases")
             self.assertEqual(failed.returncode, 2)
             self.assertEqual(failed.stdout, "")
             self.assertNotIn("synthetic-secret", failed.stderr)

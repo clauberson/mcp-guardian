@@ -6,17 +6,20 @@ from pathlib import Path
 from mcp_guardian import MAX_BYTES, load_config
 
 TRANSPORTS = ("stdio", "remote", "unknown")
+MAX_ENTRIES = 256
+MAX_IDENTIFIER = 128
 
 
 def normalize_snapshot(data):
     if (not isinstance(data, dict) or set(data) != {"schema_version", "servers"}
             or type(data["schema_version"]) is not int or data["schema_version"] != 1
-            or not isinstance(data["servers"], list)):
+            or not isinstance(data["servers"], list)
+            or len(data["servers"]) > MAX_ENTRIES):
         raise ValueError("invalid or unsupported snapshot schema")
     entries = {}
     for item in data["servers"]:
         if (not isinstance(item, dict) or set(item) != {"name", "transport"}
-                or not isinstance(item["name"], str) or not item["name"]
+                or not isinstance(item["name"], str) or not 1 <= len(item["name"]) <= MAX_IDENTIFIER
                 or item["name"] in entries or item["transport"] not in TRANSPORTS):
             raise ValueError("invalid or unsupported server declaration")
         entries[item["name"]] = item["transport"]
@@ -39,7 +42,8 @@ def compare_snapshots(before, after):
 def validate_policy(data):
     if (not isinstance(data, dict) or set(data) != {"schema_version", "rules"}
             or type(data["schema_version"]) is not int or data["schema_version"] != 1
-            or not isinstance(data["rules"], list)):
+            or not isinstance(data["rules"], list)
+            or len(data["rules"]) > MAX_ENTRIES):
         raise ValueError("invalid or unsupported policy schema")
     rules = []
     ids = set()
@@ -49,11 +53,11 @@ def validate_policy(data):
         if not {"id", "effect", "match"} <= set(rule) or set(rule) != {"id", "effect", "match"}:
             raise ValueError("invalid or unsupported rule fields")
         rule_id, effect, match = rule["id"], rule["effect"], rule["match"]
-        if (not isinstance(rule_id, str) or not rule_id or rule_id in ids
+        if (not isinstance(rule_id, str) or not 1 <= len(rule_id) <= MAX_IDENTIFIER or rule_id in ids
                 or effect not in ("allow", "deny") or not isinstance(match, dict)
                 or not match or not set(match) <= {"name", "transport"}):
             raise ValueError("invalid rule")
-        if "name" in match and (not isinstance(match["name"], str) or not match["name"]):
+        if "name" in match and (not isinstance(match["name"], str) or not 1 <= len(match["name"]) <= MAX_IDENTIFIER):
             raise ValueError("invalid rule match")
         if "transport" in match and match["transport"] not in TRANSPORTS:
             raise ValueError("invalid rule match")
@@ -105,6 +109,8 @@ def main():
     policy = sub.add_parser("policy")
     policy.add_argument("snapshot", type=Path)
     policy.add_argument("rules", type=Path)
+    policy.add_argument("--stable-aliases", action="store_true", required=True,
+                        help="Confirm aliases are stable, not snapshot-local pseudonyms.")
     policy.add_argument("--fail-on", choices=("never", "deny", "non-allow"),
                         default="never")
     args = parser.parse_args()
