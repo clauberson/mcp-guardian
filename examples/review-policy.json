@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "rules": [
+    {
+      "id": "allow-local-demo",
+      "effect": "allow",
+      "match": {
+        "name": "demo",
+        "transport": "stdio"
+      }
+    },
+    {
+      "id": "deny-remote",
+      "effect": "deny",
+      "match": {
+        "transport": "remote"
+      }
+    }
+  ]
+}
