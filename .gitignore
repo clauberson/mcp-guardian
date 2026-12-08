@@ -7,3 +7,8 @@ __pycache__/
 .coverage
 build/
 dist/
+
+# Local package build artifacts
+build/
+dist/
+*.egg-info/
