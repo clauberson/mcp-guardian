@@ -28,6 +28,8 @@ python3 -m unittest discover -s tests -v
 
 Expected behavior: {"schema_version":1,"servers":[{"name":"demo","transport":"stdio"}]}
 
+For explicit format selection and optional alias redaction, see [input formats and privacy](docs/FORMATS_PRIVACY.md).
+
 ## Architecture
 
 ```mermaid
