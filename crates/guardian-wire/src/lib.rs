@@ -1,5 +1,7 @@
 //! Experimental strict JSON envelope parser; no transport or authorization.
 #![forbid(unsafe_code)]
+
+pub mod session;
 use serde_core::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Number, Value};
 use std::fmt;
@@ -71,13 +73,21 @@ fn only(map: &Map<String, Value>, fields: &[&str]) -> bool {
 
 /// Decode a single explicit LF-terminated fixture frame. Return metadata only;
 /// IDs may contain sensitive data and must not be logged. No execution or grant.
-pub fn decode_frame(raw: &[u8]) -> Result<Envelope, WireError> {
+fn parse_frame(raw: &[u8]) -> Result<Value, WireError> {
     if raw.len() > MAX_BYTES + 1 || raw.last() != Some(&b'\n') { return Err(WireError::Invalid); }
     let body = &raw[..raw.len()-1];
     if body.contains(&b'\n') || std::str::from_utf8(body).is_err() { return Err(WireError::Invalid); }
     let mut d = serde_json::Deserializer::from_slice(body);
     let v = Strict(1).deserialize(&mut d).map_err(|_| WireError::Invalid)?;
     d.end().map_err(|_| WireError::Invalid)?;
+    Ok(v)
+}
+
+pub fn decode_frame(raw: &[u8]) -> Result<Envelope, WireError> {
+    decode_value(&parse_frame(raw)?)
+}
+
+fn decode_value(v: &Value) -> Result<Envelope, WireError> {
     let o = v.as_object().ok_or(WireError::Invalid)?;
     if o.get("jsonrpc").and_then(Value::as_str) != Some("2.0") { return Err(WireError::Invalid); }
     if let Some(method) = o.get("method") {

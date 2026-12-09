@@ -7,5 +7,6 @@ license = "Apache-2.0"
 publish = false
 
 [dependencies]
+guardian-core = { path = "../guardian-core" }
 serde_core = "1"
 serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
