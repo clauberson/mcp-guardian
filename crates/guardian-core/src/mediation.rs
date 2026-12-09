@@ -1,0 +1,200 @@
+//! Bounded framing and typed in-process OBSERVE fixture adapter.
+//! Not a JSON-RPC parser, authenticated IPC endpoint or live MCP proxy.
+
+use std::io::{self, BufRead};
+use crate::{evaluate, valid_id, Finding, Rule};
+
+pub const MAX_FRAME: usize = 64 * 1024;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FrameError {
+    Io,
+    Oversized,
+    Truncated,
+    Empty,
+    InvalidUtf8,
+}
+
+/// Read one newline-delimited UTF-8 frame without unbounded allocation.
+/// On failure the stream must be discarded; resynchronization is unsupported.
+/// Delimiters are excluded from the limit. JSON validity is not established.
+pub fn read_frame(reader: &mut impl BufRead) -> Result<Option<Vec<u8>>, FrameError> {
+    let mut frame = Vec::new();
+    loop {
+        let buf = match reader.fill_buf() {
+            Ok(buf) => buf,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => return Err(FrameError::Io),
+        };
+        if buf.is_empty() {
+            return if frame.is_empty() { Ok(None) } else { Err(FrameError::Truncated) };
+        }
+        let end = buf.iter().position(|b| *b == b'\n');
+        let count = end.unwrap_or(buf.len());
+        if count > MAX_FRAME - frame.len() {
+            return Err(FrameError::Oversized);
+        }
+        frame.extend_from_slice(&buf[..count]);
+        reader.consume(count + usize::from(end.is_some()));
+        if end.is_some() {
+            if frame.last() == Some(&b'\r') {
+                frame.pop();
+            }
+            if frame.is_empty() {
+                return Err(FrameError::Empty);
+            }
+            if std::str::from_utf8(&frame).is_err() {
+                return Err(FrameError::InvalidUtf8);
+            }
+            return Ok(Some(frame));
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum State {
+    New,
+    Ready,
+    Closed,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ObserveError {
+    InvalidState,
+    InvalidInput,
+    FixtureFailure,
+}
+
+/// Contains no raw arguments or response payload.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Observation {
+    pub finding: Option<Finding>,
+    pub fixture_completed: bool,
+}
+
+/// A synthetic operation. The provided identifiers are not authenticated.
+pub struct FixtureCall<'a> {
+    pub server_id: &'a str,
+    pub tool_id: &'a str,
+    pub parameters: &'a [u8],
+}
+
+pub struct FixtureSession {
+    state: State,
+}
+
+impl Default for FixtureSession {
+    fn default() -> Self {
+        Self { state: State::New }
+    }
+}
+
+impl FixtureSession {
+    /// Simulate initialization; no MCP handshake is implemented here.
+    pub fn initialize(&mut self) -> Result<(), ObserveError> {
+        if self.state != State::New {
+            return Err(ObserveError::InvalidState);
+        }
+        self.state = State::Ready;
+        Ok(())
+    }
+
+    pub fn close(&mut self) {
+        self.state = State::Closed;
+    }
+
+    /// Run an explicitly supplied synthetic fixture callback.
+    /// Policy findings do not suppress valid calls in OBSERVE. Invalid
+    /// lifecycle or framing inputs are rejected separately from policy.
+    pub fn observe<T>(
+        &self,
+        rules: &[Rule<'_>],
+        call: &FixtureCall<'_>,
+        fixture: impl FnOnce(&FixtureCall<'_>) -> Result<T, ObserveError>,
+    ) -> Result<(Observation, Result<T, ObserveError>), ObserveError> {
+        if self.state != State::Ready {
+            return Err(ObserveError::InvalidState);
+        }
+        if !valid_id(call.server_id) || !valid_id(call.tool_id)
+            || call.parameters.len() > MAX_FRAME {
+            return Err(ObserveError::InvalidInput);
+        }
+        let finding = evaluate(rules, call.server_id, call.tool_id).ok();
+        let result = fixture(call);
+        let observation = Observation { finding, fixture_completed: result.is_ok() };
+        Ok((observation, result))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Effect;
+    use std::io::{BufReader, Cursor};
+    use std::cell::Cell;
+
+    #[test]
+    fn frames_are_bounded_and_separate() {
+        let mut reader = BufReader::with_capacity(3, Cursor::new(b"first\nsecond\r\n"));
+        assert_eq!(read_frame(&mut reader), Ok(Some(b"first".to_vec())));
+        assert_eq!(read_frame(&mut reader), Ok(Some(b"second".to_vec())));
+        assert_eq!(read_frame(&mut reader), Ok(None));
+        let mut exact = vec![b'x'; MAX_FRAME];
+        exact.push(b'\n');
+        assert_eq!(read_frame(&mut Cursor::new(exact)).unwrap().unwrap().len(), MAX_FRAME);
+        let mut over = vec![b'x'; MAX_FRAME + 1];
+        over.push(b'\n');
+        assert_eq!(read_frame(&mut Cursor::new(over)), Err(FrameError::Oversized));
+    }
+
+    #[test]
+    fn malformed_frames_do_not_pass() {
+        assert_eq!(read_frame(&mut Cursor::new(b"partial")), Err(FrameError::Truncated));
+        assert_eq!(read_frame(&mut Cursor::new(b"\n")), Err(FrameError::Empty));
+        assert_eq!(read_frame(&mut Cursor::new([0xff, b'\n'])), Err(FrameError::InvalidUtf8));
+    }
+
+    #[test]
+    fn observe_preserves_fixture_result_even_when_policy_denies() {
+        let mut session = FixtureSession::default();
+        session.initialize().unwrap();
+        let call = FixtureCall { server_id: "demo", tool_id: "fixture", parameters: b"synthetic" };
+        let rules = [Rule { server_id: "demo", tool_id: "fixture", effect: Effect::Deny }];
+        let invoked = Cell::new(0);
+        let (observation, response) = session.observe(&rules, &call, |_| {
+            invoked.set(invoked.get() + 1);
+            Ok(42)
+        }).unwrap();
+        assert_eq!(invoked.get(), 1);
+        assert_eq!(observation, Observation { finding: Some(Finding::Deny), fixture_completed: true });
+        assert_eq!(response, Ok(42));
+        let (observation, result) = session.observe::<()>(&[], &call, |_| Err(ObserveError::FixtureFailure)).unwrap();
+        assert_eq!(observation.finding, Some(Finding::Unknown));
+        assert!(!observation.fixture_completed);
+        assert_eq!(result, Err(ObserveError::FixtureFailure));
+    }
+
+    #[test]
+    fn lifecycle_and_invalid_input_do_not_invoke_fixture() {
+        let mut session = FixtureSession::default();
+        let valid = FixtureCall { server_id: "demo", tool_id: "fixture", parameters: b"" };
+        assert_eq!(session.observe::<()>(&[], &valid, |_| panic!("unexpected callback")), Err(ObserveError::InvalidState));
+        session.initialize().unwrap();
+        assert_eq!(session.initialize(), Err(ObserveError::InvalidState));
+        let invalid = FixtureCall { server_id: "bad id", tool_id: "fixture", parameters: b"" };
+        assert_eq!(session.observe::<()>(&[], &invalid, |_| panic!("unexpected callback")), Err(ObserveError::InvalidInput));
+        session.close();
+        assert_eq!(session.observe::<()>(&[], &valid, |_| panic!("unexpected callback")), Err(ObserveError::InvalidState));
+    }
+
+    #[test]
+    fn observe_reports_policy_error_without_claiming_safety() {
+        let mut session = FixtureSession::default();
+        session.initialize().unwrap();
+        let call = FixtureCall { server_id: "demo", tool_id: "fixture", parameters: b"" };
+        let bad = [Rule { server_id: "invalid id", tool_id: "fixture", effect: Effect::Allow }];
+        let (observation, response) = session.observe(&bad, &call, |_| Ok(())).unwrap();
+        assert_eq!(observation.finding, None);
+        assert_eq!(response, Ok(()));
+    }
+}

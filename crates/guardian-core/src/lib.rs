@@ -1,6 +1,8 @@
 //! Experimental pure policy decision model, not a runtime authorization boundary.
 #![forbid(unsafe_code)]
 
+pub mod mediation;
+
 const MAX_RULES: usize = 256;
 const MAX_ID: usize = 64;
 
