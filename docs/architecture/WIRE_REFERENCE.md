@@ -1,0 +1,7 @@
+# Strict wire fixture reference
+
+Refs #12. This standard-library Python oracle validates explicit synthetic newline-delimited JSON-RPC envelopes offline. It is a reference test component for the eventual Rust implementation, not a parser in the trusted authorization path. It does not connect, forward, execute, authenticate, negotiate capabilities or grant permissions.
+
+Supported fixture subset: JSON-RPC 2.0 object, initialize, ping, tools/list, tools/call, notifications/initialized, result or error response. No batch, server-initiated methods, null IDs, floating IDs or unsupported extension fields. Params must be objects; method-specific parameter schemas are not validated. Strict UTF-8, no BOM, 64 KiB frame bound including optional CR but excluding LF, bounded JSON depth, duplicate keys and nonstandard constants rejected. Text IDs are bounded and may be sensitive: keep returned metadata in memory and never log untrusted identifiers or payloads.
+
+The project currently has no third-party Rust dependencies. Do not invent a bespoke JSON parser for production. Select a reviewed Rust parser, lock dependency versions, check licenses/advisories, test duplicate-field handling at every nesting level and compare supported fixtures against this reference. This oracle neither authenticates nor establishes actual protocol compatibility. A trusted Rust session must validate real message shapes and correlate responses before forwarding. Unsupported MCP features must be documented rather than silently accepted.
