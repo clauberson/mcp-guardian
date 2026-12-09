@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Offline capability declarations v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "tools"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "type": "integer"
+    },
+    "tools": {
+      "type": "array",
+      "maxItems": 256,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "server_id",
+          "tool_id",
+          "capabilities"
+        ],
+        "properties": {
+          "server_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+          },
+          "tool_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+          },
+          "capabilities": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "read": {
+                "enum": [
+                  "declared",
+                  "not_declared",
+                  "unknown"
+                ]
+              },
+              "write": {
+                "enum": [
+                  "declared",
+                  "not_declared",
+                  "unknown"
+                ]
+              },
+              "delete": {
+                "enum": [
+                  "declared",
+                  "not_declared",
+                  "unknown"
+                ]
+              },
+              "execute": {
+                "enum": [
+                  "declared",
+                  "not_declared",
+                  "unknown"
+                ]
+              },
+              "network": {
+                "enum": [
+                  "declared",
+                  "not_declared",
+                  "unknown"
+                ]
+              },
+              "credential_access": {
+                "enum": [
+                  "declared",
+                  "not_declared",
+                  "unknown"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

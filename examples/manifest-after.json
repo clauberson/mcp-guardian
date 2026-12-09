@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "tools": [
+    {
+      "server_id": "demo",
+      "tool_id": "read_fixture",
+      "capabilities": {
+        "read": "declared",
+        "network": "declared"
+      }
+    }
+  ]
+}
