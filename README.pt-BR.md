@@ -23,6 +23,8 @@ python3 -m mcp_guardian examples/config.json
 python3 -m unittest discover -s tests -v
 ```
 
+Para seleção explícita de formato e ocultação opcional de aliases, consulte [formatos e privacidade](docs/FORMATS_PRIVACY.md).
+
 ## Limitações
 
 Não descobre capacidades em tempo real, não impõe permissões, não busca clientes automaticamente nem detecta todos os servidores maliciosos. Aliases podem ser sensíveis.

@@ -1,0 +1,9 @@
+{
+  "servers": {
+    "demo": {
+      "type": "stdio",
+      "command": "synthetic-example",
+      "args": []
+    }
+  }
+}
