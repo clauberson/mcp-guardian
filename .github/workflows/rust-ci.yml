@@ -1,9 +1,9 @@
 name: Rust CI
 on:
   push:
-    paths: ['Cargo.toml', 'Cargo.lock', 'crates/**', '.github/workflows/rust-ci.yml']
+    paths: ['Cargo.toml', 'Cargo.lock', 'crates/**', 'scripts/cargo_sbom.py', 'tests/test_cargo_sbom.py', '.github/workflows/rust-ci.yml']
   pull_request:
-    paths: ['Cargo.toml', 'Cargo.lock', 'crates/**', '.github/workflows/rust-ci.yml']
+    paths: ['Cargo.toml', 'Cargo.lock', 'crates/**', 'scripts/cargo_sbom.py', 'tests/test_cargo_sbom.py', '.github/workflows/rust-ci.yml']
 permissions:
   contents: read
 jobs:
@@ -22,3 +22,9 @@ jobs:
         run: cargo metadata --locked --offline --format-version 1 | python3 -c 'import json,sys; d=json.load(sys.stdin); print("\n".join(sorted(p["name"]+" "+p["version"]+" "+str(p["license"]) for p in d["packages"])))'
       - name: Test locked workspace offline
         run: cargo test --workspace --locked --offline
+      - name: Generate deterministic locked source inventory
+        run: |
+          python3 scripts/cargo_sbom.py Cargo.lock > "$RUNNER_TEMP/guardian-sbom.json"
+          python3 scripts/cargo_sbom.py Cargo.lock > "$RUNNER_TEMP/guardian-sbom-repeat.json"
+          cmp "$RUNNER_TEMP/guardian-sbom.json" "$RUNNER_TEMP/guardian-sbom-repeat.json"
+          python3 -m unittest discover -s tests -p test_cargo_sbom.py -v
