@@ -10,4 +10,4 @@ There is no guaranteed response SLA. Coordinate public disclosure with maintaine
 
 ## Boundaries
 
-Use only systems, files and artifacts you own or are authorized to inspect. Do not execute untrusted input, upload sensitive reports or rely on a negative finding as proof of safety. No live capability discovery, permission enforcement, client auto-discovery or malicious-server detection. Server aliases may be sensitive; review reports before sharing.
+Use only systems, files and artifacts you own or are authorized to inspect. Do not execute untrusted input, upload sensitive reports or rely on a negative finding as proof of safety. No live capability discovery, permission enforcement, client auto-discovery or malicious-server detection. Server aliases and rule IDs may be sensitive; review reports before sharing. Optional alias pseudonyms are snapshot-local and do not guarantee anonymity. Offline policy findings do not authorize actual operations. See docs/FORMATS_PRIVACY.md and docs/OFFLINE_REVIEW.md for current boundaries.
