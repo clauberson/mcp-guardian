@@ -11,8 +11,9 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def run(*args, cwd):
-    return subprocess.run(args, cwd=cwd, check=True, text=True,
-                          capture_output=True, timeout=120)
+    return subprocess.run(args, cwd=cwd, check=True,
+                          capture_output=True, timeout=120, encoding="utf-8",
+                          env=dict(os.environ, PYTHONIOENCODING="utf-8"))
 
 
 def main():
@@ -64,6 +65,14 @@ def main():
         report = json.loads(result.stdout)
         if result.stderr or report["enforcement"] or report["changed"]:
             raise RuntimeError("unexpected installed manifest behavior")
+        status = str(bin_dir / ("mcp-guardian-status" + suffix))
+        for language, expected_lines in (
+            ("en", ("Servers: 1", "Local (stdio): 1", "Active protection: not assessed")),
+            ("pt-BR", ("Servidores: 1", "Local (stdio): 1", "Proteção ativa: não avaliada")),
+        ):
+            result = run(status, str(snapshot), "--language", language, cwd=work)
+            if result.stderr or not all(line in result.stdout.splitlines() for line in expected_lines):
+                raise RuntimeError("unexpected installed status behavior")
         print("Local wheel installation and all CLI smoke tests passed.")
 
 

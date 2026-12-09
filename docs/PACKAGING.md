@@ -7,6 +7,6 @@ From a checkout with those build tools available:
     python -m pip wheel --no-index --no-deps --no-build-isolation --wheel-dir dist .
     python scripts/check_package.py
 
-Install the resulting wheel in an isolated environment with pip --no-index --no-deps and run mcp-guardian with a synthetic configuration. The script creates a temporary virtual environment and validates all three installed commands outside the checkout: mcp-guardian, mcp-guardian-review (diff and policy), and mcp-guardian-manifest. No server is launched.
+Install the resulting wheel in an isolated environment with pip --no-index --no-deps and run mcp-guardian with a synthetic configuration. The script creates a temporary virtual environment and validates all four installed commands outside the checkout: mcp-guardian, mcp-guardian-review (diff and policy), mcp-guardian-manifest, and mcp-guardian-status (English and Portuguese). No server is launched.
 
 CI tests Linux, Windows and macOS on Python 3.11 and 3.14. CI prepares build tools online; wheel building and installation use no package index. Versions are pinned, not hash-locked; signed/reproducible distribution and full dependency provenance are tracked in #17. Do not publish packages or claim platform support until relevant tests and approvals are recorded.
