@@ -36,3 +36,11 @@ Use the offline baseline runner below only for current implemented features:
     python lab/offline_baseline.py
 
 The runner uses synthetic in-memory inputs and records only assertion outcomes. No VM provisioning, network access, MCP server launch, active enforcement or claim of certification.
+
+## Versioned evidence metadata contract
+
+Run `python lab/evidence_contract.py manifest.json --expected-commit <trusted-40-character-SHA>` on a sanitized local manifest. The supplied expected commit must come from the approved candidate, not the manifest itself. Version 1 has exactly four top-level fields: schema_version (integer 1), candidate (40 lowercase hex characters), environment and scenarios.
+
+Environment fields: hypervisor, client_guest, candidate_guest and snapshot (sanitized labels, 1–64 ASCII letters, digits, dots, underscores or hyphens, beginning with a letter or digit); isolation_sha256 (64 lowercase hex characters referencing an isolation evidence artifact). Do not include hostnames, personal data or credentials. Each of L01–L12 must appear exactly once. Scenario fields: id, status (pass/fail/not_run), started_utc and ended_utc (YYYY-MM-DDTHH:MM:SSZ), baseline_sha256, candidate_sha256, witness_sha256 (64 lowercase hex characters referencing separate evidence records). A not_run scenario must use null for both timestamps and all three digests. An executed scenario requires both timestamps and all three digests, even when failed. Record observed facts and keep sanitized supporting records separately; do not manufacture placeholder digests or mark missing prerequisites as passed.
+
+Exit 0 means only that well-formed metadata reports all scenarios passed; exit 3 means valid metadata with failed or unexecuted scenarios; exit 2 means invalid/unreadable input. No evidence artifact contents are read or authenticated, no VM is provisioned or verified, and no human acceptance or runtime protection is established. Independently verify artifact digests, environment, observations and provenance before human acceptance. The existing artifact integrity utility can help check explicitly supplied files. The validator does not close #18.
