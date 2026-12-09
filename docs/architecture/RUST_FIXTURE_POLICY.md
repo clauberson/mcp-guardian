@@ -1,0 +1,7 @@
+# Rust fixture policy document
+
+Refs #13 (partial). The immutable loader accepts one explicit byte slice using the existing strict JSON parser (64 KiB, 64 levels, duplicate keys rejected, valid UTF-8). Schema v1 contains a revision label and at most 256 exact server/tool rules with allow, deny or require_approval. IDs are limited to 64 ASCII characters from the core's accepted set. All fields are required, unknown fields and unsupported effects reject the whole document. No wildcards, coercion, interpolation, policy fallback or automatic loading. A valid empty policy yields unknown, blocked in active fixture modes. Rules use existing core precedence. Revision is a caller-provided label, not an authenticated version or digest.
+
+Schema: schemas/rust-fixture-policy-v1.json. Fixture: examples/rust-fixture-policy.json. This is deliberately separate from the Python inventory review policy format. The JSON schema is descriptive; strict parser and runtime invariants additionally reject duplicate keys and non-integer version representations.
+
+Tests include loading policy bytes and passing the rules into the synthetic wire gate; a denied frame produces no downstream output. No actual policy-file trust, identity verification, file permissions, signature, atomic reload, credential storage or runtime authorization is provided. A trusted local authority must verify provenance, ownership and revision before supplying real policy bytes. Never accept an agent-supplied policy as authoritative.

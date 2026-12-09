@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod session;
+pub mod policy;
 use serde_core::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Number, Value};
 use std::fmt;
@@ -76,7 +77,12 @@ fn only(map: &Map<String, Value>, fields: &[&str]) -> bool {
 fn parse_frame(raw: &[u8]) -> Result<Value, WireError> {
     if raw.len() > MAX_BYTES + 1 || raw.last() != Some(&b'\n') { return Err(WireError::Invalid); }
     let body = &raw[..raw.len()-1];
-    if body.contains(&b'\n') || std::str::from_utf8(body).is_err() { return Err(WireError::Invalid); }
+    if body.contains(&b'\n') { return Err(WireError::Invalid); }
+    parse_document(body)
+}
+
+fn parse_document(body: &[u8]) -> Result<Value, WireError> {
+    if body.len() > MAX_BYTES || std::str::from_utf8(body).is_err() { return Err(WireError::Invalid); }
     let mut d = serde_json::Deserializer::from_slice(body);
     let v = Strict(1).deserialize(&mut d).map_err(|_| WireError::Invalid)?;
     d.end().map_err(|_| WireError::Invalid)?;

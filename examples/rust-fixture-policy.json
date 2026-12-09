@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "revision": "synthetic-v1",
+  "rules": [
+    {
+      "server_id": "demo",
+      "tool_id": "fixture",
+      "effect": "deny"
+    }
+  ]
+}
