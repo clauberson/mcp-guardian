@@ -11,10 +11,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 pinned revision
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
       - name: Rust version
         run: rustc --version && cargo --version
-      - name: Test dependency-free decision model
+      - name: Fetch locked dependencies
+        run: cargo fetch --locked
+      - name: Inventory declared dependency licenses
+        run: cargo metadata --locked --offline --format-version 1 | python3 -c 'import json,sys; d=json.load(sys.stdin); print("\n".join(sorted(p["name"]+" "+p["version"]+" "+str(p["license"]) for p in d["packages"])))'
+      - name: Test locked workspace offline
         run: cargo test --workspace --locked --offline
