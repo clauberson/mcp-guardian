@@ -30,6 +30,8 @@ Expected behavior: {"schema_version":1,"servers":[{"name":"demo","transport":"st
 
 For explicit format selection and optional alias redaction, see [input formats and privacy](docs/FORMATS_PRIVACY.md).
 
+For a reproducible synthetic offline demo, run `python examples/demo_offline.py` and read [the walkthrough](docs/DEMO.md). Offline policy results are not enforcement.
+
 ## Architecture
 
 ```mermaid
