@@ -44,6 +44,9 @@ impl AdmittedPeer {
         Ok(self)
     }
 
+    /// Check again before acting on buffered data or forwarding a frame.
+    pub fn ensure_budget(&self) -> io::Result<()> { self.remaining().map(|_| ()) }
+
     fn remaining(&self) -> io::Result<Option<Duration>> {
         match self.deadline {
             None => Ok(None),
@@ -63,7 +66,9 @@ impl Read for AdmittedPeer {
             self.stream.set_read_timeout(Some(left))?;
         }
         let result = self.stream.read(bytes);
-        self.remaining()?;
+        // Preserve Read's contract for bytes already delivered by the kernel.
+        // The next operation will reject an expired budget.
+        let _ = self.remaining();
         result
     }
 }
@@ -73,7 +78,9 @@ impl Write for AdmittedPeer {
             self.stream.set_write_timeout(Some(left))?;
         }
         let result = self.stream.write(bytes);
-        self.remaining()?;
+        // A successful partial write must report its byte count, even if the
+        // deadline raced completion. Never suggest that those bytes were unsent.
+        let _ = self.remaining();
         result
     }
     fn flush(&mut self) -> io::Result<()> {
@@ -143,12 +150,13 @@ mod tests {
         assert_eq!(admitted.read(&mut data).unwrap_err().kind(), io::ErrorKind::TimedOut);
         assert_eq!(admitted.write(b"x").unwrap_err().kind(), io::ErrorKind::TimedOut);
         assert_eq!(admitted.flush().unwrap_err().kind(), io::ErrorKind::TimedOut);
+        assert_eq!(admitted.ensure_budget().unwrap_err().kind(), io::ErrorKind::TimedOut);
         assert_eq!(b.read(&mut data).unwrap(), 0);
     }
 
     #[test]
     fn zero_budget_is_rejected() {
-        let (a, _) = UnixStream::pair().unwrap();
+        let (a, _b) = UnixStream::pair().unwrap();
         let uid = getsockopt(&a, PeerCredentials).unwrap().uid();
         let admitted = AdmittedPeer::admit(a, uid).unwrap();
         assert!(matches!(admitted.with_budget(Duration::ZERO),
