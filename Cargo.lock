@@ -10,6 +10,7 @@ version = "0.1.0"
 name = "guardian-wire"
 version = "0.1.0"
 dependencies = [
+ "guardian-core",
  "serde_core",
  "serde_json",
 ]
