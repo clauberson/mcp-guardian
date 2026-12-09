@@ -38,7 +38,33 @@ def main():
         expected = {"schema_version": 1, "servers": [{"name": "demo", "transport": "stdio"}]}
         if json.loads(output.stdout) != expected or output.stderr:
             raise RuntimeError("unexpected installed CLI behavior")
-        print("Local wheel installation and CLI smoke test passed.")
+        suffix = ".exe" if os.name == "nt" else ""
+        snapshot = work / "snapshot.json"
+        snapshot.write_text(output.stdout, encoding="utf-8")
+        rules = work / "policy.json"
+        rules.write_text(json.dumps({"schema_version": 1, "rules": [
+            {"id": "demo", "effect": "allow", "match": {"name": "demo", "transport": "stdio"}}
+        ]}), encoding="utf-8")
+        review = str(bin_dir / ("mcp-guardian-review" + suffix))
+        diff = run(review, "diff", str(snapshot), str(snapshot), "--stable-aliases", cwd=work)
+        diff_report = json.loads(diff.stdout)
+        if diff.stderr or any(diff_report[key] for key in ("added", "removed", "changed")):
+            raise RuntimeError("unexpected installed diff behavior")
+        policy = run(review, "policy", str(snapshot), str(rules), "--stable-aliases",
+                     "--fail-on", "non-allow", cwd=work)
+        report = json.loads(policy.stdout)
+        if policy.stderr or report["enforcement"] or report["findings"][0]["decision"] != "allow":
+            raise RuntimeError("unexpected installed policy behavior")
+        manifest = work / "manifest.json"
+        manifest.write_text(json.dumps({"schema_version": 1, "tools": [
+            {"server_id": "demo", "tool_id": "fixture", "capabilities": {"read": "declared"}}
+        ]}), encoding="utf-8")
+        result = run(str(bin_dir / ("mcp-guardian-manifest" + suffix)), str(manifest),
+                     str(manifest), "--sanitized-stable-ids", cwd=work)
+        report = json.loads(result.stdout)
+        if result.stderr or report["enforcement"] or report["changed"]:
+            raise RuntimeError("unexpected installed manifest behavior")
+        print("Local wheel installation and all CLI smoke tests passed.")
 
 
 if __name__ == "__main__":
