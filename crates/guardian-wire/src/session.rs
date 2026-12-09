@@ -5,6 +5,8 @@ use guardian_core::protocol::{Method as CoreMethod, RequestId, Session, State};
 use serde_json::{Map, Value};
 use std::io::Write;
 
+pub mod gate;
+
 pub const FIXTURE_VERSION: &str = "2025-06-18";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -97,9 +99,11 @@ impl WireSession {
     pub fn close(&mut self) { self.core.close(); self.tools = false; }
 
     fn client(&mut self, raw: &[u8]) -> Result<Accepted, SessionError> {
-        let parsed = parse_frame(raw)?;
+        self.client_value(&parse_frame(raw)?)
+    }
+    fn client_value(&mut self, parsed: &Value) -> Result<Accepted, SessionError> {
         let o = parsed.as_object().ok_or(SessionError::Shape)?;
-        match decode_value(&parsed)? {
+        match decode_value(parsed)? {
             Envelope::Request { id: request_id, method } => {
                 let m = match method {
                     Method::Initialize => { client_init(o)?; CoreMethod::Initialize }
