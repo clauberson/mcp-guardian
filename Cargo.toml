@@ -1,0 +1,3 @@
+[workspace]
+members = ["crates/guardian-core"]
+resolver = "2"
