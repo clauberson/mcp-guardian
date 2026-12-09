@@ -7,3 +7,9 @@ The event contains only fixed enum fields and opaque 128-bit hex identifiers (ev
 Future transport must authenticate each producer, enforce per-source schema and scope, bind events to authenticated identity and protected timestamps/sequences, reject replay, apply bounded queues, and document delivery failures. External observations cannot override local deny or turn off required protections. Disconnected integrations must not silently weaken local policy. Explicit operator opt-in and review of data handling are required before connecting any product. The contract needs joint review and compatibility tests with separately authorized product versions.
 
 Fixture tests validate local data only; they do not prove authentication, delivery, ARX/NOETRA compatibility or runtime protection.
+
+## Offline fixture authentication candidate
+
+The optional fixture verifier uses HMAC-SHA-256 over a domain-separated, sorted, compact ASCII JSON encoding of the existing strictly validated v1 envelope. A distinct synthetic 32-byte key is configured out of band for each source. It checks the tag using constant-time comparison and rejects repeated (source, event_id) pairs. The in-memory set holds at most 256 accepted events; once full the instance rejects further events without eviction. Invalid MACs do not reserve IDs. The verifier is single-threaded, has no transport, stores no keys on disk, and does not grant permission. All tests use synthetic keys.
+
+This validates a fixture MAC, not a deployed producer identity. It does not provide freshness across restarts or verifier instances, timestamp validation, key rotation, operational key management, non-repudiation, or authenticated transport. Do not use the synthetic helper or keys for production. Real integrations require separately reviewed, authenticated producer identities, freshness and protected replay state. Neither ARX nor NOETRA has been changed or contacted.
