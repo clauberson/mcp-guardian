@@ -1,5 +1,7 @@
 //! Policy-aware relay for synthetic, explicitly supplied streams only.
 //! This is not an authenticated runtime gateway or trusted policy loader.
+pub mod audit;
+
 use super::{Accepted, SessionError, WireSession};
 use crate::parse_frame;
 use guardian_core::{evaluate, propose, Finding, Mode, ProposedAction, Rule};
