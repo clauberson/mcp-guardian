@@ -1,0 +1,20 @@
+name: Rust CI
+on:
+  push:
+    paths: ['Cargo.toml', 'Cargo.lock', 'crates/**', '.github/workflows/rust-ci.yml']
+  pull_request:
+    paths: ['Cargo.toml', 'Cargo.lock', 'crates/**', '.github/workflows/rust-ci.yml']
+permissions:
+  contents: read
+jobs:
+  rust-core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 pinned revision
+        with:
+          persist-credentials: false
+      - name: Rust version
+        run: rustc --version && cargo --version
+      - name: Test dependency-free decision model
+        run: cargo test --workspace --locked --offline
