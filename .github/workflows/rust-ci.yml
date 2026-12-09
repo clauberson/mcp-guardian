@@ -11,10 +11,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 pinned revision
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Rust version
-        run: rustc --version && cargo --version
-      - name: Test dependency-free decision model
+      - name: Resolve candidate dependencies (validation branch only)
+        run: cargo generate-lockfile && cat Cargo.lock
+      - name: Fetch locked dependencies
+        run: cargo fetch --locked
+      - name: Test
         run: cargo test --workspace --locked --offline

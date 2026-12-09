@@ -1,0 +1,11 @@
+[package]
+name = "guardian-wire"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+serde_core = "1"
+serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
