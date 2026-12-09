@@ -23,7 +23,7 @@ jobs:
       - name: Python version
         run: python --version
       - name: Compile
-        run: python -m compileall -q mcp_guardian.py tests
+        run: python -m compileall -q mcp_guardian.py mcp_guardian_review.py mcp_guardian_manifest.py tests scripts lab examples
       - name: Unit tests
         run: python -m unittest discover -s tests -v
       - name: Prepare build tools

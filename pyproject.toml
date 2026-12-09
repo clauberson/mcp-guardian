@@ -17,6 +17,8 @@ Repository = "https://github.com/clauberson/mcp-guardian"
 
 [project.scripts]
 mcp-guardian = "mcp_guardian:main"
+mcp-guardian-review = "mcp_guardian_review:main"
+mcp-guardian-manifest = "mcp_guardian_manifest:main"
 
 [tool.setuptools]
-py-modules = ["mcp_guardian"]
+py-modules = ["mcp_guardian", "mcp_guardian_review", "mcp_guardian_manifest"]
