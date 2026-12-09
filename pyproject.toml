@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools==80.9.0", "wheel==0.45.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mcp-guardian"
+version = "0.1.0.dev0"
+description = "Local, read-only MCP configuration inventory"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/clauberson/mcp-guardian"
+
+[project.scripts]
+mcp-guardian = "mcp_guardian:main"
+
+[tool.setuptools]
+py-modules = ["mcp_guardian"]
