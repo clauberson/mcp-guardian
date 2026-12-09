@@ -1,0 +1,11 @@
+# Experimental private Linux listener
+
+Refs #12, DEC-004/007/008. This is a library primitive, not a daemon or a production gateway. No process listens by default. An explicit caller must supply a new absolute directory and an expected OS UID from trusted configuration.
+
+The parent must be canonical and not writable by group or others. The operator must independently establish exclusive control of the parent, all ancestors and mount points, including ACLs. The library does not protect against concurrent mutation by an actor with the same UID or elevated privileges. It is not a race-free path resolver against untrusted ancestors. The newly created directory starts with mode 0700 and must retain those permission bits. The socket is set to 0600 before the listener is returned. Existing paths are never reused or unlinked. This prototype is intended for same-account access; distinct OS accounts and privileged deployment require a separate reviewed design.
+
+The listener is nonblocking and exposes one accept attempt per call. A pending result does not spin or allocate a session. Each connected stream is admitted by the existing kernel credential check before any application bytes are read. A rejected stream is dropped; no fallback is available. The listener is separate from human approvals, authorization policy, session deadlines and protocol mediation. It does not guarantee connection-rate or concurrency limits.
+
+Drop closes the listening descriptor, not accepted sessions, and deliberately leaves the socket and directory names reserved; even failed setup can leave a directory behind. After closing all streams, the operator must verify ownership and remove only the known socket and empty directory in the trusted parent. No automatic unlink, recursive cleanup, or stale socket replacement occurs in the library.
+
+Five synthetic Linux tests cover mode restrictions, pending acceptance, data exchange, wrong expected UID, path refusal and reserved names after shutdown. They do not exercise multiple actual UIDs or namespace isolation. The separate session budget candidate PR #52 is not included in this branch; integrating both requires a subsequent reviewed candidate. No external networking, credentials or production service are used.
