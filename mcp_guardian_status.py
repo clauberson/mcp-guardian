@@ -1,5 +1,4 @@
 """Read-only, local console overview of an explicitly supplied inventory."""
-import argparse
 from pathlib import Path
 
 from mcp_guardian_review import normalize_snapshot, read_json, SafeParser
