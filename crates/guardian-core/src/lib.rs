@@ -4,6 +4,7 @@
 pub mod mediation;
 pub mod approval;
 pub mod protocol;
+pub mod fixture_dispatch;
 
 const MAX_RULES: usize = 256;
 const MAX_ID: usize = 64;
