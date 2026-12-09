@@ -10,3 +10,6 @@ publish = false
 guardian-core = { path = "../guardian-core" }
 serde_core = "1"
 serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nix = { version = "=0.32.0", default-features = false, features = ["socket"] }
