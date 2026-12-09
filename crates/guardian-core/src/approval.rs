@@ -1,6 +1,7 @@
 //! In-memory approval state model for synthetic fixtures, not a trusted authority.
 //! No identity authentication, human UI, digest calculation or runtime permission.
 use std::collections::BTreeMap;
+use std::time::Instant;
 use crate::{valid_id, Finding, Mode};
 
 const MAX_PENDING: usize = 64;
@@ -106,9 +107,81 @@ impl<'a> FixtureApprovals<'a> {
         Ok(())
     }
 
+    /// Explicit negative decision: remove the pending ticket, approved or not.
+    pub fn reject_fixture_approval(&mut self, ticket: u64, now: u64) -> Result<(), ApprovalError> {
+        self.advance(now)?;
+        self.pending.remove(&ticket).ok_or(ApprovalError::InvalidTicket)?;
+        Ok(())
+    }
+
+    /// Revoke only the exact principal/session pair (session identifiers may
+    /// overlap across principals).
+    pub fn revoke_session(&mut self, principal: &str, session: &str) {
+        self.pending.retain(|_, p| !(p.binding.principal == principal
+            && p.binding.session == session));
+    }
+
+    /// On policy replacement, invalidate approvals for the old revision.
+    pub fn revoke_revision(&mut self, revision: &str) {
+        self.pending.retain(|_, p| p.binding.policy_revision != revision);
+    }
+
     pub fn revoke_all(&mut self) {
         self.pending.clear();
     }
+}
+
+/// A process-local monotonic clock facade for the synthetic ledger.
+/// Callers no longer supply timestamps. The remaining identities, policy
+/// findings, digest and approval event are still fixture values, not trusted.
+/// The facade owns the ledger and exposes no way to replace its clock.
+pub struct TimedFixtureApprovals<'a> {
+    started: Instant,
+    ledger: FixtureApprovals<'a>,
+}
+
+impl<'a> Default for TimedFixtureApprovals<'a> {
+    fn default() -> Self {
+        Self { started: Instant::now(), ledger: FixtureApprovals::default() }
+    }
+}
+
+impl<'a> TimedFixtureApprovals<'a> {
+    // Whole elapsed seconds; quantization can shorten a TTL by less than
+    // one second, but never extends it. No wall-clock input.
+    fn tick(&self) -> u64 { self.started.elapsed().as_secs() }
+
+    pub fn request(&mut self, mode: Mode, finding: Finding, binding: Binding<'a>,
+                   ttl_seconds: u64) -> Result<u64, ApprovalError> {
+        let now = self.tick();
+        self.ledger.request(mode, finding, binding, now, ttl_seconds)
+    }
+
+    pub fn record_fixture_approval(&mut self, ticket: u64) -> Result<(), ApprovalError> {
+        let now = self.tick();
+        self.ledger.record_fixture_approval(ticket, now)
+    }
+
+    pub fn reject_fixture_approval(&mut self, ticket: u64) -> Result<(), ApprovalError> {
+        let now = self.tick();
+        self.ledger.reject_fixture_approval(ticket, now)
+    }
+
+    pub fn consume(&mut self, ticket: u64, mode: Mode, finding: Finding,
+                   binding: Binding<'_>) -> Result<(), ApprovalError> {
+        let now = self.tick();
+        self.ledger.consume(ticket, mode, finding, binding, now)
+    }
+
+    pub fn revoke_session(&mut self, principal: &str, session: &str) {
+        self.ledger.revoke_session(principal, session);
+    }
+
+    pub fn revoke_revision(&mut self, revision: &str) {
+        self.ledger.revoke_revision(revision);
+    }
+
+    pub fn revoke_all(&mut self) { self.ledger.revoke_all(); }
 }
 
 #[cfg(test)]
@@ -185,5 +258,68 @@ mod tests {
         let ticket = request(&mut ledger, 3);
         assert_eq!(ledger.record_fixture_approval(ticket, 2), Err(ApprovalError::ClockRegression));
         assert_eq!(ledger.record_fixture_approval(ticket, 3), Err(ApprovalError::InvalidTicket));
+    }
+
+    #[test]
+    fn negative_decision_invalidates_even_previously_approved_ticket() {
+        let mut ledger = FixtureApprovals::default();
+        let ticket = request(&mut ledger, 1);
+        ledger.record_fixture_approval(ticket, 2).unwrap();
+        ledger.reject_fixture_approval(ticket, 3).unwrap();
+        assert_eq!(ledger.record_fixture_approval(ticket, 4), Err(ApprovalError::InvalidTicket));
+        assert_eq!(ledger.consume(ticket, Mode::Interactive, Finding::ApprovalRequired, binding(), 4),
+            Err(ApprovalError::InvalidTicket));
+    }
+
+    #[test]
+    fn session_revocation_is_scoped_to_principal_and_session() {
+        let mut ledger = FixtureApprovals::default();
+        let ticket = request(&mut ledger, 1);
+        let other = Binding { principal: "other", ..binding() };
+        let other_ticket = ledger.request(Mode::Interactive, Finding::ApprovalRequired, other, 1, 10).unwrap();
+        let another = Binding { session: "session2", ..binding() };
+        let another_ticket = ledger.request(Mode::Interactive, Finding::ApprovalRequired, another, 1, 10).unwrap();
+        ledger.revoke_session("operator", "session1");
+        assert_eq!(ledger.record_fixture_approval(ticket, 2), Err(ApprovalError::InvalidTicket));
+        ledger.record_fixture_approval(other_ticket, 2).unwrap();
+        ledger.record_fixture_approval(another_ticket, 2).unwrap();
+        assert_eq!(ledger.consume(other_ticket, Mode::Interactive, Finding::ApprovalRequired, other, 3), Ok(()));
+        assert_eq!(ledger.consume(another_ticket, Mode::Interactive, Finding::ApprovalRequired, another, 3), Ok(()));
+    }
+
+    #[test]
+    fn revision_revocation_leaves_other_revision_intact() {
+        let mut ledger = FixtureApprovals::default();
+        let old = request(&mut ledger, 1);
+        let new = Binding { policy_revision: "rev2", ..binding() };
+        let current = ledger.request(Mode::Interactive, Finding::ApprovalRequired, new, 1, 10).unwrap();
+        ledger.record_fixture_approval(old, 2).unwrap();
+        ledger.revoke_revision("rev1");
+        assert_eq!(ledger.consume(old, Mode::Interactive, Finding::ApprovalRequired, binding(), 3),
+            Err(ApprovalError::InvalidTicket));
+        ledger.record_fixture_approval(current, 3).unwrap();
+        assert_eq!(ledger.consume(current, Mode::Interactive, Finding::ApprovalRequired, new, 4), Ok(()));
+    }
+
+    #[test]
+    fn monotonic_facade_uses_existing_bounds_and_single_use() {
+        let mut ledger = TimedFixtureApprovals::default();
+        assert_eq!(ledger.request(Mode::Interactive, Finding::ApprovalRequired, binding(), 0),
+            Err(ApprovalError::InvalidLifetime));
+        assert_eq!(ledger.request(Mode::Interactive, Finding::ApprovalRequired, binding(), MAX_TTL + 1),
+            Err(ApprovalError::InvalidLifetime));
+        let ticket = ledger.request(Mode::Interactive, Finding::ApprovalRequired, binding(), MAX_TTL).unwrap();
+        ledger.record_fixture_approval(ticket).unwrap();
+        assert_eq!(ledger.consume(ticket, Mode::Interactive, Finding::ApprovalRequired, binding()), Ok(()));
+        assert_eq!(ledger.consume(ticket, Mode::Interactive, Finding::ApprovalRequired, binding()),
+            Err(ApprovalError::InvalidTicket));
+    }
+
+    #[test]
+    fn monotonic_facade_rejects_expired_ticket_without_sleep() {
+        let mut ledger = TimedFixtureApprovals::default();
+        let ticket = ledger.request(Mode::Interactive, Finding::ApprovalRequired, binding(), 1).unwrap();
+        ledger.started = Instant::now().checked_sub(std::time::Duration::from_secs(3)).unwrap();
+        assert_eq!(ledger.record_fixture_approval(ticket), Err(ApprovalError::InvalidTicket));
     }
 }
