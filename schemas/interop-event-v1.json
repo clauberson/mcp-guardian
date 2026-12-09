@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Guardian interoperability observation v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "event_id",
+    "source",
+    "kind",
+    "finding",
+    "correlation_id"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "event_id": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{32}$"
+    },
+    "correlation_id": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{32}$"
+    },
+    "source": {
+      "enum": [
+        "mcp-guardian",
+        "arx",
+        "noetra"
+      ]
+    },
+    "kind": {
+      "enum": [
+        "policy_observation",
+        "integrity_observation",
+        "environment_observation"
+      ]
+    },
+    "finding": {
+      "enum": [
+        "allow",
+        "deny",
+        "unknown",
+        "degraded"
+      ]
+    }
+  }
+}
