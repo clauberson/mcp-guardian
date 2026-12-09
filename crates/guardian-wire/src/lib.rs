@@ -5,6 +5,8 @@ pub mod session;
 pub mod policy;
 #[cfg(target_os = "linux")]
 pub mod local_peer;
+#[cfg(target_os = "linux")]
+pub mod local_listener;
 use serde_core::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Number, Value};
 use std::fmt;
