@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod mediation;
+pub mod approval;
 
 const MAX_RULES: usize = 256;
 const MAX_ID: usize = 64;
