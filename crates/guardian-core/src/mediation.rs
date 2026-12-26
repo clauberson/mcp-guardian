@@ -197,4 +197,57 @@ mod tests {
         assert_eq!(observation.finding, None);
         assert_eq!(response, Ok(()));
     }
+    #[test]
+    fn frame_edges_and_io_failures() {
+        // CRLF-only frame is empty once the delimiter is stripped.
+        assert_eq!(read_frame(&mut Cursor::new(b"\r\n")), Err(FrameError::Empty));
+        // Oversized without a delimiter is Oversized, not Truncated;
+        // exactly at the limit without a delimiter is Truncated.
+        assert_eq!(read_frame(&mut Cursor::new(vec![b'x'; MAX_FRAME + 1])),
+                   Err(FrameError::Oversized));
+        assert_eq!(read_frame(&mut Cursor::new(vec![b'x'; MAX_FRAME])),
+                   Err(FrameError::Truncated));
+    }
+
+    struct Flaky {
+        interrupted: bool,
+        inner: Cursor<Vec<u8>>,
+    }
+    impl io::Read for Flaky {
+        fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+            self.inner.read(out)
+        }
+    }
+    impl BufRead for Flaky {
+        fn fill_buf(&mut self) -> io::Result<&[u8]> {
+            if !self.interrupted {
+                self.interrupted = true;
+                return Err(io::Error::from(io::ErrorKind::Interrupted));
+            }
+            self.inner.fill_buf()
+        }
+        fn consume(&mut self, amount: usize) {
+            self.inner.consume(amount);
+        }
+    }
+
+    struct Broken;
+    impl io::Read for Broken {
+        fn read(&mut self, _out: &mut [u8]) -> io::Result<usize> {
+            Err(io::Error::from(io::ErrorKind::BrokenPipe))
+        }
+    }
+    impl BufRead for Broken {
+        fn fill_buf(&mut self) -> io::Result<&[u8]> {
+            Err(io::Error::from(io::ErrorKind::BrokenPipe))
+        }
+        fn consume(&mut self, _amount: usize) {}
+    }
+
+    #[test]
+    fn interrupted_reads_retry_and_io_errors_fail_closed() {
+        let mut flaky = Flaky { interrupted: false, inner: Cursor::new(b"frame\n".to_vec()) };
+        assert_eq!(read_frame(&mut flaky), Ok(Some(b"frame".to_vec())));
+        assert_eq!(read_frame(&mut Broken), Err(FrameError::Io));
+    }
 }
