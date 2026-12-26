@@ -159,4 +159,50 @@ mod tests {
         assert!(matches!(decode_frame(deep.as_bytes()), Err(WireError::Invalid)));
         assert!(matches!(decode_frame(&[0xff,b'\n']), Err(WireError::Invalid)));
     }
+    #[test]
+    fn envelope_shape_and_id_negatives_rejected() {
+        // Framing/shape: empty frame, truncated JSON, trailing document,
+        // non-object top level, missing/wrong-typed jsonrpc version.
+        for raw in [
+            b"\n".as_slice(),
+            b"{\"jsonrpc\":\"2.0\",\"method\":\"ping\"\n",
+            b"{} {}\n",
+            b"[]\n", b"null\n", b"\"ping\"\n", b"123\n",
+            b"{\"method\":\"ping\",\"id\":1}\n",
+            b"{\"jsonrpc\":\"1.0\",\"method\":\"ping\",\"id\":1}\n",
+            b"{\"jsonrpc\":2,\"method\":\"ping\",\"id\":1}\n",
+            // Id: absent, null, empty/oversized/control text, above i64,
+            // array and object ids.
+            b"{\"jsonrpc\":\"2.0\",\"method\":\"ping\"}\n",
+            b"{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":null}\n",
+            b"{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":\"\"}\n",
+            b"{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":\"\\u0001\"}\n",
+            b"{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":9223372036854775808}\n",
+            b"{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":[1]}\n",
+            b"{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":{}}\n",
+            // Params must be an object; no extra top-level fields;
+            // the initialized notification must not carry an id.
+            b"{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":1,\"params\":[]}\n",
+            b"{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":1,\"params\":\"x\"}\n",
+            b"{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":1,\"extra\":true}\n",
+            b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\",\"id\":1}\n",
+            // Malformed error responses.
+            b"{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":\"x\",\"message\":\"m\"}}\n",
+            b"{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-1}}\n",
+            b"{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-1,\"message\":2}}\n",
+            b"{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-1,\"message\":\"m\",\"extra\":1}}\n",
+            b"{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":\"boom\"}\n",
+            b"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{},\"extra\":1}\n",
+        ] { assert!(matches!(decode_frame(raw), Err(WireError::Invalid)), "{raw:?}"); }
+        let long_id = format!(
+            "{{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":\"{}\"}}\n",
+            "a".repeat(129));
+        assert!(matches!(decode_frame(long_id.as_bytes()), Err(WireError::Invalid)));
+        // Boundary: a 128-byte text id is still accepted.
+        let max_id = format!(
+            "{{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":\"{}\"}}\n",
+            "a".repeat(128));
+        assert!(matches!(decode_frame(max_id.as_bytes()),
+            Ok(Envelope::Request { method: Method::Ping, .. })));
+    }
 }
