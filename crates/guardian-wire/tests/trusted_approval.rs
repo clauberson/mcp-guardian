@@ -432,3 +432,123 @@ fn rounded_numbers_never_receive_an_approval_binding() {
         assert_eq!(gate.state(), State::Closed);
     }
 }
+
+#[test]
+fn approval_expiry_boundary_at_the_gate() {
+    let rules = [rule(Effect::RequireApproval)];
+    let frame = call(2, "fixture", "{}");
+
+    // Ticket created at tick 1 with the 60-second TTL expires at tick 61;
+    // tick 60 is the last valid tick.
+    let mut gate = interactive(&rules);
+    ready(&mut gate);
+    let mut out = Witness::fresh();
+    let ticket = pending(&mut gate, 2, "fixture", "{}", &mut out);
+    gate.approvals().clock_mut().advance(59);
+    gate.approvals().approve(ticket).unwrap();
+    assert_eq!(
+        gate.relay_authorized(ticket, &frame, &mut out),
+        Ok(AuthorizedOutcome::Tool {
+            finding: Some(Finding::ApprovalRequired),
+            action: ProposedAction::Permit,
+            forwarded: true,
+        })
+    );
+    assert_eq!(out.bytes, frame);
+
+    // At the exact expiry tick the ticket can neither be approved nor
+    // forwarded.
+    let mut gate = interactive(&rules);
+    ready(&mut gate);
+    let mut out = Witness::fresh();
+    let ticket = pending(&mut gate, 2, "fixture", "{}", &mut out);
+    gate.approvals().clock_mut().advance(60);
+    assert_eq!(gate.approvals().approve(ticket), Err(TrustedError::InvalidTicket));
+    assert_eq!(
+        gate.relay_authorized(ticket, &frame, &mut out),
+        Err(AuthorizedError::Approval(TrustedError::InvalidTicket))
+    );
+    assert!(out.untouched());
+    assert_eq!(gate.state(), State::Closed);
+}
+
+#[test]
+fn fabricated_ticket_and_divergent_policy_never_forward() {
+    let rules = [
+        rule(Effect::RequireApproval),
+        Rule { server_id: "demo", tool_id: "denied", effect: Effect::Deny },
+        Rule { server_id: "demo", tool_id: "allowed", effect: Effect::Allow },
+    ];
+    let frame = call(2, "fixture", "{}");
+
+    // Default deny: presenting a ticket that was never issued forwards
+    // nothing and closes the session.
+    let mut gate = interactive(&rules);
+    ready(&mut gate);
+    let mut out = Witness::fresh();
+    assert_eq!(
+        gate.relay_authorized(999, &frame, &mut out),
+        Err(AuthorizedError::Approval(TrustedError::InvalidTicket))
+    );
+    assert!(out.untouched());
+    assert_eq!(gate.state(), State::Closed);
+
+    // Policy divergence at consumption time: an approval for "fixture"
+    // cannot be spent on a tool the policy denies or allows outright.
+    // The divergence is detected before consumption, so the ticket stays
+    // pending even though the session is closed and cannot use it.
+    for name in ["denied", "allowed"] {
+        let mut gate = interactive(&rules);
+        ready(&mut gate);
+        let mut out = Witness::fresh();
+        let ticket = pending(&mut gate, 2, "fixture", "{}", &mut out);
+        gate.approvals().approve(ticket).unwrap();
+        assert_eq!(
+            gate.relay_authorized(ticket, &call(3, name, "{}"), &mut out),
+            Err(AuthorizedError::Approval(TrustedError::NotEligible))
+        );
+        assert!(out.untouched());
+        assert_eq!(gate.state(), State::Closed);
+        assert_eq!(gate.approvals().approve(ticket), Ok(()));
+    }
+}
+
+#[test]
+fn canonical_arguments_ignore_key_order_and_whitespace() {
+    let rules = [rule(Effect::RequireApproval)];
+    let mut gate = interactive(&rules);
+    ready(&mut gate);
+    let mut out = Witness::fresh();
+    let ticket = pending(&mut gate, 2, "fixture", r#"{"a":1,"b":2}"#, &mut out);
+    gate.approvals().approve(ticket).unwrap();
+    // Same operation, different key order and whitespace in the frame:
+    // the canonical binding is unchanged and the frame forwards once.
+    let reordered = call(2, "fixture", r#"{ "b" : 2, "a" : 1 }"#);
+    assert_eq!(
+        gate.relay_authorized(ticket, &reordered, &mut out),
+        Ok(AuthorizedOutcome::Tool {
+            finding: Some(Finding::ApprovalRequired),
+            action: ProposedAction::Permit,
+            forwarded: true,
+        })
+    );
+    assert_eq!(out.bytes, reordered);
+    assert_eq!(out.writes, 1);
+}
+
+#[test]
+fn fractional_numbers_never_receive_an_approval_binding() {
+    let rules = [rule(Effect::RequireApproval)];
+    for arguments in [r#"{"n":1.5}"#, r#"{"n":[1,2.5]}"#, r#"{"n":{"m":0.5}}"#] {
+        let mut gate = interactive(&rules);
+        ready(&mut gate);
+        let mut out = Witness::fresh();
+        let frame = call(2, "fixture", arguments);
+        assert_eq!(
+            gate.relay_client(&frame, &mut out),
+            Err(AuthorizedError::Session(SessionError::Shape))
+        );
+        assert!(out.untouched());
+        assert_eq!(gate.state(), State::Closed);
+    }
+}

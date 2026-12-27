@@ -322,4 +322,66 @@ mod tests {
         ledger.started = Instant::now().checked_sub(std::time::Duration::from_secs(3)).unwrap();
         assert_eq!(ledger.record_fixture_approval(ticket), Err(ApprovalError::InvalidTicket));
     }
+
+    #[test]
+    fn expiry_boundary_last_valid_tick_and_exact_expiry_tick() {
+        let mut ledger = FixtureApprovals::default();
+        // Requested at tick 10 with TTL 5: expires at tick 15.
+        let ticket = ledger.request(Mode::Interactive, Finding::ApprovalRequired, binding(), 10, 5).unwrap();
+        ledger.record_fixture_approval(ticket, 14).unwrap();
+        assert_eq!(ledger.consume(ticket, Mode::Interactive, Finding::ApprovalRequired, binding(), 14), Ok(()));
+        // At the exact expiry tick the ticket is already gone: it can
+        // neither be approved nor consumed.
+        let ticket = ledger.request(Mode::Interactive, Finding::ApprovalRequired, binding(), 15, 5).unwrap();
+        assert_eq!(ledger.record_fixture_approval(ticket, 20), Err(ApprovalError::InvalidTicket));
+        assert_eq!(ledger.consume(ticket, Mode::Interactive, Finding::ApprovalRequired, binding(), 20),
+            Err(ApprovalError::InvalidTicket));
+    }
+
+    #[test]
+    fn fabricated_tickets_and_failed_consumption_never_authorize() {
+        let mut ledger = FixtureApprovals::default();
+        // Default deny: a ticket that was never issued authorizes nothing.
+        for fabricated in [0, 999] {
+            assert_eq!(ledger.record_fixture_approval(fabricated, 1), Err(ApprovalError::InvalidTicket));
+            assert_eq!(ledger.reject_fixture_approval(fabricated, 1), Err(ApprovalError::InvalidTicket));
+            assert_eq!(ledger.consume(fabricated, Mode::Interactive, Finding::ApprovalRequired, binding(), 1),
+                Err(ApprovalError::InvalidTicket));
+        }
+        // Simulate and an explicit allow finding cannot create a ticket.
+        assert_eq!(ledger.request(Mode::Simulate, Finding::ApprovalRequired, binding(), 1, 10),
+            Err(ApprovalError::NotEligible));
+        assert_eq!(ledger.request(Mode::Interactive, Finding::Allow, binding(), 1, 10),
+            Err(ApprovalError::NotEligible));
+        // Consuming before approval burns the ticket; a later approval
+        // cannot resurrect it.
+        let ticket = request(&mut ledger, 2);
+        assert_eq!(ledger.consume(ticket, Mode::Interactive, Finding::ApprovalRequired, binding(), 3),
+            Err(ApprovalError::NotApproved));
+        assert_eq!(ledger.record_fixture_approval(ticket, 3), Err(ApprovalError::InvalidTicket));
+        // Consuming under an ineligible mode also burns an approved ticket.
+        let ticket = request(&mut ledger, 4);
+        ledger.record_fixture_approval(ticket, 5).unwrap();
+        assert_eq!(ledger.consume(ticket, Mode::Simulate, Finding::ApprovalRequired, binding(), 6),
+            Err(ApprovalError::NotEligible));
+        assert_eq!(ledger.consume(ticket, Mode::Interactive, Finding::ApprovalRequired, binding(), 6),
+            Err(ApprovalError::InvalidTicket));
+        // A negative decision cannot be repeated.
+        let ticket = request(&mut ledger, 7);
+        ledger.reject_fixture_approval(ticket, 8).unwrap();
+        assert_eq!(ledger.reject_fixture_approval(ticket, 8), Err(ApprovalError::InvalidTicket));
+    }
+
+    #[test]
+    fn capacity_is_released_when_pending_tickets_expire() {
+        let mut ledger = FixtureApprovals::default();
+        for _ in 0..MAX_PENDING { request(&mut ledger, 1); }
+        assert_eq!(ledger.request(Mode::Interactive, Finding::ApprovalRequired, binding(), 1, 10),
+            Err(ApprovalError::Capacity));
+        // The pending tickets expire at tick 11, freeing capacity without
+        // any explicit revocation.
+        let ticket = ledger.request(Mode::Interactive, Finding::ApprovalRequired, binding(), 11, 10).unwrap();
+        ledger.record_fixture_approval(ticket, 11).unwrap();
+        assert_eq!(ledger.consume(ticket, Mode::Interactive, Finding::ApprovalRequired, binding(), 11), Ok(()));
+    }
 }

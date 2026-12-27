@@ -501,4 +501,100 @@ mod tests {
         assert_eq!(a.request(Mode::Interactive, Finding::ApprovalRequired, &op(), 10),
             Err(TrustedError::Capacity));
     }
+
+    #[test]
+    fn expiry_boundary_last_valid_tick_and_exact_expiry_tick() {
+        // Requested at tick 1 with TTL 10: expires at tick 11.
+        let mut a = setup();
+        let ticket = request(&mut a);
+        a.clock_mut().set(10);
+        a.approve(ticket).unwrap();
+        assert!(a.has_pending_request(&RequestId::Integer(2)));
+        assert_eq!(a.authorize(ticket, Mode::Interactive, Finding::ApprovalRequired, &op()), Ok(()));
+        assert!(!a.has_pending_request(&RequestId::Integer(2)));
+        // At the exact expiry tick the ticket is already gone: it can
+        // neither be approved nor authorized.
+        let mut a = setup();
+        let ticket = request(&mut a);
+        a.clock_mut().set(11);
+        assert_eq!(a.approve(ticket), Err(TrustedError::InvalidTicket));
+        assert_eq!(a.authorize(ticket, Mode::Interactive, Finding::ApprovalRequired, &op()),
+            Err(TrustedError::InvalidTicket));
+        assert!(!a.has_pending_request(&RequestId::Integer(2)));
+    }
+
+    #[test]
+    fn approval_for_one_ticket_does_not_authorize_another() {
+        let second_op = Operation {
+            tool: "other",
+            request_id: RequestId::Integer(3),
+            parameters: b"{\"token\":\"other\"}",
+            ..op()
+        };
+        let mut a = setup();
+        let first = request(&mut a);
+        let second = a.request(Mode::Interactive, Finding::ApprovalRequired, &second_op, 10).unwrap();
+        a.approve(first).unwrap();
+        // The second ticket was never approved, even though the first was;
+        // the failed attempt burns only the second ticket.
+        assert_eq!(a.authorize(second, Mode::Interactive, Finding::ApprovalRequired, &second_op),
+            Err(TrustedError::NotApproved));
+        assert_eq!(a.approve(second), Err(TrustedError::InvalidTicket));
+        assert!(!a.has_pending_request(&RequestId::Integer(3)));
+        assert!(a.has_pending_request(&RequestId::Integer(2)));
+        assert_eq!(a.authorize(first, Mode::Interactive, Finding::ApprovalRequired, &op()), Ok(()));
+        // Presenting the first ticket for the second operation is a
+        // mismatch and leaves the second ticket usable.
+        let mut a = setup();
+        let first = request(&mut a);
+        let second = a.request(Mode::Interactive, Finding::ApprovalRequired, &second_op, 10).unwrap();
+        a.approve(first).unwrap();
+        assert_eq!(a.authorize(first, Mode::Interactive, Finding::ApprovalRequired, &second_op),
+            Err(TrustedError::Mismatch));
+        a.approve(second).unwrap();
+        assert_eq!(a.authorize(second, Mode::Interactive, Finding::ApprovalRequired, &second_op), Ok(()));
+    }
+
+    #[test]
+    fn fabricated_tickets_and_ineligible_consumption_never_authorize() {
+        let mut a = setup();
+        // Default deny: a ticket that was never issued authorizes nothing.
+        for fabricated in [0, 999] {
+            assert_eq!(a.approve(fabricated), Err(TrustedError::InvalidTicket));
+            assert_eq!(a.reject(fabricated), Err(TrustedError::InvalidTicket));
+            assert_eq!(a.authorize(fabricated, Mode::Interactive, Finding::ApprovalRequired, &op()),
+                Err(TrustedError::InvalidTicket));
+        }
+        // Authorizing under an ineligible mode burns an approved ticket.
+        let ticket = request(&mut a);
+        a.approve(ticket).unwrap();
+        assert_eq!(a.authorize(ticket, Mode::Enforce, Finding::ApprovalRequired, &op()),
+            Err(TrustedError::NotEligible));
+        assert_eq!(a.authorize(ticket, Mode::Interactive, Finding::ApprovalRequired, &op()),
+            Err(TrustedError::InvalidTicket));
+    }
+
+    #[test]
+    fn exact_bounds_are_accepted_and_capacity_is_released_by_expiry() {
+        // Parameters of exactly MAX_FRAME bytes and a TTL of exactly
+        // MAX_TTL_SECONDS are inside the bounds.
+        let mut a = setup();
+        let exact = vec![0; MAX_FRAME];
+        let large = Operation { parameters: &exact, ..op() };
+        let ticket = a.request(Mode::Interactive, Finding::ApprovalRequired, &large, MAX_TTL_SECONDS).unwrap();
+        a.approve(ticket).unwrap();
+        assert_eq!(a.authorize(ticket, Mode::Interactive, Finding::ApprovalRequired, &large), Ok(()));
+        // Pending tickets requested at tick 1 with TTL 10 expire at tick 11,
+        // freeing capacity without any explicit revocation.
+        let mut a = setup();
+        for _ in 0..MAX_PENDING {
+            request(&mut a);
+        }
+        assert_eq!(a.request(Mode::Interactive, Finding::ApprovalRequired, &op(), 10),
+            Err(TrustedError::Capacity));
+        a.clock_mut().set(11);
+        let ticket = request(&mut a);
+        a.approve(ticket).unwrap();
+        assert_eq!(a.authorize(ticket, Mode::Interactive, Finding::ApprovalRequired, &op()), Ok(()));
+    }
 }

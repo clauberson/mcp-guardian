@@ -39,7 +39,11 @@ No cryptographic digest is computed: exact bytes are compared in-process. Introd
 - a response for a held call is rejected, while the real response after forwarding correlates and is written;
 - changing trusted configuration fields after approval -> `Mismatch`;
 - revocation by revision/session/all/reject and lockdown consumption;
-- writer failure consumes the ticket without retry.
+- writer failure consumes the ticket without retry;
+- the exact expiry-boundary tick (last valid tick succeeds, the expiry tick can neither approve nor authorize), fabricated tickets, ineligible or unapproved consumption burning the ticket, and capacity released when pending tickets expire;
+- cross-ticket isolation: approving one ticket never authorizes another, and presenting one ticket for another operation is a mismatch that leaves the other ticket usable;
+- policy divergence at consumption time (spending a `require_approval` ticket on a denied or allowed tool) forwards nothing and is detected before consumption, leaving the ticket pending while the session closes;
+- canonical argument bytes ignore key order and whitespace, and fractional numbers (including nested) are rejected before any ticket exists, like rounded integers.
 
 The VM scenario L07 in the isolated laboratory remains unexecuted; these tests only establish the synthetic prerequisite. A policy decision or test assertion is not proof of runtime blocking.
 
