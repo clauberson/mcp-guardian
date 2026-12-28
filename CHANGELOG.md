@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Bounded frame reader now matches the documented rule that delimiters sit outside the limit: exactly `MAX_FRAME` bytes of content are accepted with CRLF as with LF, while `MAX_FRAME + 1` stays Oversized with either delimiter and the reader buffer remains capped at `MAX_FRAME + 1` (Refs #12).
 - Synthetic conformance vectors for the interoperability observation v1 envelope, with schema/validator parity tests (#16). Local agreement only: no ARX/NOETRA compatibility, authentication or transport is added or claimed.
 - Status CLI `--json` output with aggregate counts only (inventory, optional changes and policy findings marked as not authorization); no aliases or input text, sanitized errors unchanged (Refs #15).
 - Additional negative framing/envelope tests for the Rust wire parser and bounded frame reader (shape, id, params and error-response negatives; CRLF-empty, oversized/truncated edges, interrupted and failing readers). Tests only; no production behavior changed (Refs #12).
