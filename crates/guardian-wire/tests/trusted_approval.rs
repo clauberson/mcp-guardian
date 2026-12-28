@@ -494,9 +494,10 @@ fn fabricated_ticket_and_divergent_policy_never_forward() {
     assert_eq!(gate.state(), State::Closed);
 
     // Policy divergence at consumption time: an approval for "fixture"
-    // cannot be spent on a tool the policy denies or allows outright.
-    // The divergence is detected before consumption, so the ticket stays
-    // pending even though the session is closed and cannot use it.
+    // cannot be spent on a tool the policy denies or allows outright,
+    // and the divergence burns the ticket instead of leaving it pending
+    // until expiry. Nothing is forwarded, the session closes, and the
+    // same ticket can neither be approved nor spent afterwards.
     for name in ["denied", "allowed"] {
         let mut gate = interactive(&rules);
         ready(&mut gate);
@@ -509,7 +510,10 @@ fn fabricated_ticket_and_divergent_policy_never_forward() {
         );
         assert!(out.untouched());
         assert_eq!(gate.state(), State::Closed);
-        assert_eq!(gate.approvals().approve(ticket), Ok(()));
+        assert_eq!(
+            gate.approvals().approve(ticket),
+            Err(TrustedError::InvalidTicket)
+        );
     }
 }
 
