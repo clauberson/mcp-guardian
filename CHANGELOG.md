@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Bounded frame reader now matches the documented rule that delimiters sit outside the limit: exactly `MAX_FRAME` bytes of content are accepted with CRLF as with LF, while `MAX_FRAME + 1` stays Oversized with either delimiter and the reader buffer remains capped at `MAX_FRAME + 1` (Refs #12).
 - Policy divergence at approval-consumption time now burns the ticket instead of leaving it pending until expiry: spending a `require_approval` ticket on a tool the current policy denies or allows outright forwards nothing, closes the session and removes the ticket, so it holds no ledger capacity and cannot be retried if policy flips back (Refs #13).
 - Synthetic conformance vectors for the interoperability observation v1 envelope, with schema/validator parity tests (#16). Local agreement only: no ARX/NOETRA compatibility, authentication or transport is added or claimed.
 - Status CLI `--json` output with aggregate counts only (inventory, optional changes and policy findings marked as not authorization); no aliases or input text, sanitized errors unchanged (Refs #15).
