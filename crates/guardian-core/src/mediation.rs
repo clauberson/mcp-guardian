@@ -31,7 +31,11 @@ pub fn read_frame(reader: &mut impl BufRead) -> Result<Option<Vec<u8>>, FrameErr
         }
         let end = buf.iter().position(|b| *b == b'\n');
         let count = end.unwrap_or(buf.len());
-        if count > MAX_FRAME - frame.len() {
+        // The limit covers content only, excluding the delimiter. The
+        // buffer may hold one extra byte for a trailing CR whose LF has
+        // not arrived yet; anything beyond that is oversized, so the
+        // reader never buffers more than MAX_FRAME + 1 bytes.
+        if frame.len() + count > MAX_FRAME + 1 {
             return Err(FrameError::Oversized);
         }
         frame.extend_from_slice(&buf[..count]);
@@ -40,6 +44,9 @@ pub fn read_frame(reader: &mut impl BufRead) -> Result<Option<Vec<u8>>, FrameErr
             if frame.last() == Some(&b'\r') {
                 frame.pop();
             }
+            if frame.len() > MAX_FRAME {
+                return Err(FrameError::Oversized);
+            }
             if frame.is_empty() {
                 return Err(FrameError::Empty);
             }
@@ -47,6 +54,12 @@ pub fn read_frame(reader: &mut impl BufRead) -> Result<Option<Vec<u8>>, FrameErr
                 return Err(FrameError::InvalidUtf8);
             }
             return Ok(Some(frame));
+        }
+        // No delimiter yet: MAX_FRAME + 1 buffered bytes are only
+        // tolerable as content plus a pending CR. Anything else is
+        // already over the content limit, delimiter or not.
+        if frame.len() > MAX_FRAME && frame.last() != Some(&b'\r') {
+            return Err(FrameError::Oversized);
         }
     }
 }
@@ -207,6 +220,20 @@ mod tests {
                    Err(FrameError::Oversized));
         assert_eq!(read_frame(&mut Cursor::new(vec![b'x'; MAX_FRAME])),
                    Err(FrameError::Truncated));
+        // The delimiter is outside the limit: exactly MAX_FRAME bytes of
+        // content pass with LF and with CRLF alike, including when the
+        // CR and LF arrive in separate reads.
+        let mut exact_crlf = vec![b'x'; MAX_FRAME];
+        exact_crlf.extend_from_slice(b"\r\n");
+        assert_eq!(read_frame(&mut Cursor::new(exact_crlf.clone())).unwrap().unwrap().len(),
+                   MAX_FRAME);
+        let mut split = BufReader::with_capacity(MAX_FRAME + 1, Cursor::new(exact_crlf));
+        assert_eq!(read_frame(&mut split).unwrap().unwrap().len(), MAX_FRAME);
+        // One byte over the content limit is Oversized with either
+        // delimiter.
+        let mut over_crlf = vec![b'x'; MAX_FRAME + 1];
+        over_crlf.extend_from_slice(b"\r\n");
+        assert_eq!(read_frame(&mut Cursor::new(over_crlf)), Err(FrameError::Oversized));
     }
 
     struct Flaky {
