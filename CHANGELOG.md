@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Policy divergence at approval-consumption time now burns the ticket instead of leaving it pending until expiry: spending a `require_approval` ticket on a tool the current policy denies or allows outright forwards nothing, closes the session and removes the ticket, so it holds no ledger capacity and cannot be retried if policy flips back (Refs #13).
 - Synthetic conformance vectors for the interoperability observation v1 envelope, with schema/validator parity tests (#16). Local agreement only: no ARX/NOETRA compatibility, authentication or transport is added or claimed.
 - Status CLI `--json` output with aggregate counts only (inventory, optional changes and policy findings marked as not authorization); no aliases or input text, sanitized errors unchanged (Refs #15).
 - Additional negative framing/envelope tests for the Rust wire parser and bounded frame reader (shape, id, params and error-response negatives; CRLF-empty, oversized/truncated edges, interrupted and failing readers). Tests only; no production behavior changed (Refs #12).

@@ -339,6 +339,13 @@ impl<'a, C: Clock> AuthorizedGate<'a, C> {
         let finding = evaluate(self.rules, self.config.server_id, tool);
         let action = propose(self.config.mode, finding);
         if action != ProposedAction::AwaitApproval {
+            // Policy divergence at consumption time burns the ticket:
+            // the policy decision it was issued for no longer exists, so
+            // it must not stay pending (holding ledger capacity) or be
+            // retried if policy flips back. A fresh ticket is required.
+            // Burning is best-effort here: an unknown ticket is already
+            // unusable, and the divergence error stands either way.
+            let _ = self.approvals.reject(ticket);
             return Err(TrustedError::NotEligible.into());
         }
         let parameters = canonical_arguments(&parsed)?;
